@@ -1,23 +1,72 @@
-import gradio as gr
+from fastapi import FastAPI, UploadFile, File, Form
+from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
+import io
+
 from model_loader import load_model
 from caption_generator import generate_captions
 
-processor, model = load_model()
+# ----------------------------
+# Create FastAPI App
+# ----------------------------
 
-def run_caption(image, tone):
-    captions = generate_captions(image, processor, model, tone)
-    return "\n\n".join(captions)
+app = FastAPI()
 
-demo = gr.Interface(
-    fn=run_caption,
-    inputs=[
-        gr.Image(type="pil"),
-        gr.Dropdown(["casual", "professional", "promotional", "friendly", "informative"], value="casual")
-    ],
-    outputs="text",
-    title="Caption Pro 🚀",
-    description="Upload an image and generate AI captions."
+# Enable CORS (important for frontend connection)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For development only
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
-demo.launch()
+# ----------------------------
+# Load Model Once At Startup
+# ----------------------------
+
+try:
+    processor, model = load_model()
+    print("✅ Model loaded successfully.")
+except Exception as e:
+    print("❌ Failed to load model:", e)
+    processor, model = None, None
+
+
+# ----------------------------
+# Root Test Route
+# ----------------------------
+
+@app.get("/")
+def root():
+    return {"message": "AI Caption Generator Backend Running 🚀"}
+
+
+# ----------------------------
+# Generate Caption Endpoint
+# ----------------------------
+
+@app.post("/generate")
+async def generate_caption(
+    file: UploadFile = File(...),
+    tone: str = Form("casual")
+):
+    if processor is None or model is None:
+        return {"error": "Model not loaded properly."}
+
+    try:
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+
+        captions = generate_captions(image, processor, model, tone)
+
+        return {
+            "status": "success",
+            "captions": captions
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": str(e)
+        }
